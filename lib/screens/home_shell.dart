@@ -3,6 +3,10 @@ import 'package:flutter/services.dart';
 
 import '../services/auth_service.dart';
 import '../services/draft_service.dart';
+import '../services/embed.dart';
+import '../services/embed_bridge.dart';
+import '../widgets/apps_button.dart';
+import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/profile_drawer.dart';
 import 'dashboard_screen.dart';
@@ -20,6 +24,10 @@ typedef _Destination = ({
 
 /// The Cari & Kemaskini tab, which shows how many drafts are on the device.
 const _searchTab = 2;
+
+/// The tabs' names in SmartMap's addresses and sidebar (/ppskg/peta), in tab
+/// order.
+const _smartMapTabs = ['dashboard', 'peta', 'cari'];
 
 /// Number badge for the drafts kept on this device; nothing when there are
 /// none.
@@ -75,6 +83,25 @@ class _HomeShellState extends State<HomeShell> {
     if (i == 1) _mapOpened = true;
   });
 
+  /// Selects the tab SmartMap names; an unknown name is ignored.
+  void _selectSmartMapTab(String? tab) {
+    final i = _smartMapTabs.indexOf(tab ?? '');
+    if (i >= 0) _select(i);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (kEmbedded) {
+      _selectSmartMapTab(Uri.base.queryParameters['tab']);
+      listenForTab(_selectSmartMapTab);
+    } else if (AppState.ppskgTab != 0) {
+      // Opened from a quick button on the SmartMap app list.
+      _select(AppState.ppskgTab);
+      AppState.ppskgTab = 0;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final desktop = isDesktop(context);
@@ -86,53 +113,63 @@ class _HomeShellState extends State<HomeShell> {
         const SearchScreen(),
       ],
     );
-    return Scaffold(
-      endDrawer: const ProfileDrawer(),
-      // Opened only from the avatar, so edge swipes still pan the map.
-      endDrawerEnableOpenDragGesture: false,
-      // Every tab has a dark header strip, so status bar icons are white.
-      body: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle.light,
-        child: desktop
-            ? Row(
-                children: [
-                  _Sidebar(selected: _index, onSelect: _select),
-                  Expanded(child: pages),
-                ],
-              )
-            : Stack(
-                children: [
-                  pages,
-                  // Solid strip so scrolled content never shows under the
-                  // white status bar icons.
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    height: MediaQuery.paddingOf(context).top,
-                    child: const ColoredBox(color: smartBrown),
-                  ),
+    // SmartMap's own sidebar and profile are already beside the app, and its
+    // sidebar is the only way between the tabs there.
+    if (kEmbedded) return Scaffold(body: pages);
+    // The phone's Back button returns to the SmartMap app list.
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) AppsButton.openList();
+      },
+      child: Scaffold(
+        endDrawer: const ProfileDrawer(),
+        // Opened only from the avatar, so edge swipes still pan the map.
+        endDrawerEnableOpenDragGesture: false,
+        // Every tab has a dark header strip, so status bar icons are white.
+        body: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.light,
+          child: desktop
+              ? Row(
+                  children: [
+                    _Sidebar(selected: _index, onSelect: _select),
+                    Expanded(child: pages),
+                  ],
+                )
+              : Stack(
+                  children: [
+                    pages,
+                    // Solid strip so scrolled content never shows under the
+                    // white status bar icons.
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: MediaQuery.paddingOf(context).top,
+                      child: const ColoredBox(color: smartBrown),
+                    ),
+                  ],
+                ),
+        ),
+        bottomNavigationBar: desktop
+            ? null
+            : NavigationBar(
+                selectedIndex: _index,
+                onDestinationSelected: _select,
+                destinations: [
+                  for (final (i, d) in _destinations.indexed)
+                    NavigationDestination(
+                      icon: i == _searchTab
+                          ? _withDraftBadge(Icon(d.icon))
+                          : Icon(d.icon),
+                      selectedIcon: i == _searchTab
+                          ? _withDraftBadge(Icon(d.selectedIcon))
+                          : Icon(d.selectedIcon),
+                      label: d.label,
+                    ),
                 ],
               ),
       ),
-      bottomNavigationBar: desktop
-          ? null
-          : NavigationBar(
-              selectedIndex: _index,
-              onDestinationSelected: _select,
-              destinations: [
-                for (final (i, d) in _destinations.indexed)
-                  NavigationDestination(
-                    icon: i == _searchTab
-                        ? _withDraftBadge(Icon(d.icon))
-                        : Icon(d.icon),
-                    selectedIcon: i == _searchTab
-                        ? _withDraftBadge(Icon(d.selectedIcon))
-                        : Icon(d.selectedIcon),
-                    label: d.label,
-                  ),
-              ],
-            ),
     );
   }
 }

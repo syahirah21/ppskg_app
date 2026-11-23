@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../services/arcgis_service.dart';
 import '../services/draft_service.dart';
+import '../services/embed.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/negeri_picker.dart';
@@ -16,13 +17,76 @@ class DashboardData {
   final List<GroupStat> byStatusGetah;
   final List<GroupStat> byJantina;
 
+  /// Lots whose status was changed in testing and is counted in these
+  /// numbers (see [withTest]).
+  final int testCount;
+
   const DashboardData({
     required this.byNegeri,
     required this.byDaerah,
     required this.byStatusTorehan,
     required this.byStatusGetah,
     required this.byJantina,
+    this.testCount = 0,
   });
+
+  /// For testing (16-Nov-2026): these numbers with the status changes sent
+  /// from this phone counted in. A lot moves, with its area, from the status
+  /// the layer has to the one the officer chose. Nothing is written to the
+  /// layer, and the changes are ignored once edits are live.
+  DashboardData withTest(
+    Iterable<SentRecord> records, {
+    String? negeri,
+    DateTime? since,
+  }) {
+    var torehan = byStatusTorehan;
+    var n = 0;
+    for (final r in records) {
+      final to = r.latest.edit.status;
+      if (to == null) continue;
+      if (since != null && !r.latest.sentAt.isAfter(since)) continue;
+      if (negeri != null && r.lot.negeri != negeri) continue;
+      final from = r.lot.statusTorehan ?? 'Tiada data';
+      if (from == to) continue;
+      torehan = _move(torehan, from, to, r.lot.luas);
+      n++;
+    }
+    if (n == 0) return this;
+    return DashboardData(
+      byNegeri: byNegeri,
+      byDaerah: byDaerah,
+      byStatusTorehan: torehan,
+      byStatusGetah: byStatusGetah,
+      byJantina: byJantina,
+      testCount: n,
+    );
+  }
+
+  static List<GroupStat> _move(
+    List<GroupStat> list,
+    String from,
+    String to,
+    double area,
+  ) {
+    final out = [...list];
+    final a = out.indexWhere((g) => g.label == from);
+    if (a >= 0) {
+      final g = out[a];
+      out[a] = GroupStat(
+        g.label,
+        g.count > 0 ? g.count - 1 : 0,
+        g.area > area ? g.area - area : 0,
+      );
+    }
+    final b = out.indexWhere((g) => g.label == to);
+    if (b >= 0) {
+      final g = out[b];
+      out[b] = GroupStat(g.label, g.count + 1, g.area + area);
+    } else {
+      out.add(GroupStat(to, 1, area));
+    }
+    return out;
+  }
 
   int get totalLots => byStatusTorehan.fold(0, (s, g) => s + g.count);
   double get totalArea => byStatusTorehan.fold(0.0, (s, g) => s + g.area);
@@ -73,13 +137,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<DashboardData> _load() async {
-    final where = ArcGisService.whereFor(_negeri);
     final results = await Future.wait([
-      _service.groupBy('NEGERI', where: where),
-      _service.groupBy('DAERAH', where: where),
-      _service.groupBy('STATUS_TOREHAN', where: where),
-      _service.groupBy('STATUS_GETAH', where: where),
-      _service.groupBy('JANTINA', where: where),
+      _service.groupBy('NEGERI', negeri: _negeri),
+      _service.groupBy('DAERAH', negeri: _negeri),
+      _service.groupBy('STATUS_TOREHAN', negeri: _negeri),
+      _service.groupBy('STATUS_GETAH', negeri: _negeri),
+      _service.groupBy('JANTINA', negeri: _negeri),
     ]);
     if (_negeri == null) AppState.negeriOptions.value = results[0];
     return DashboardData(
@@ -99,12 +162,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ? const EdgeInsets.fromLTRB(32, 16, 32, 32)
             : const EdgeInsets.fromLTRB(16, 8, 16, 24),
         sliver: SliverToBoxAdapter(
-          child: _buildBodyCards(
-            context: context,
-            data: data,
-            negeri: _negeri,
-            onPickNegeri: _setNegeri,
-            desktop: desktop,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildBodyCards(
+                context: context,
+                data: data,
+                negeri: _negeri,
+                onPickNegeri: _setNegeri,
+                desktop: desktop,
+              ),
+            ],
           ),
         ),
       );
@@ -124,38 +192,64 @@ class _DashboardScreenState extends State<DashboardScreen> {
       future: _future,
       builder: (context, snap) {
         final loading = snap.connectionState != ConnectionState.done;
-        final data = loading || snap.hasError ? null : snap.data;
-        return RefreshIndicator(
-          onRefresh: _refresh,
-          child: CustomScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              SliverToBoxAdapter(
-                child: _HeaderWithCards(
-                  data: data,
-                  negeri: _negeri,
-                  desktop: desktop,
-                ),
-              ),
-              if (loading)
-                const SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (snap.hasError)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: _ErrorView(
-                    message: DraftService.describeError(snap.error!),
-                    onRetry: _refresh,
-                  ),
-                )
-              else
-                _buildBody(context, data!, desktop),
-            ],
-          ),
+        final loaded = loading || snap.hasError ? null : snap.data;
+        return ListenableBuilder(
+          // Test changes made in Cari & Kemaskini show here at once.
+          listenable: Listenable.merge([
+            DraftService.history,
+            DraftService.testResetAt,
+          ]),
+          builder: (context, _) {
+            final data = loaded == null || ArcGisService.editsEnabled
+                ? loaded
+                : loaded.withTest(
+                    DraftService.history.value.values,
+                    negeri: _negeri,
+                    since: DraftService.testResetAt.value,
+                  );
+            return _body(context, snap, loading, data, desktop);
+          },
         );
       },
+    );
+  }
+
+  Widget _body(
+    BuildContext context,
+    AsyncSnapshot<DashboardData> snap,
+    bool loading,
+    DashboardData? data,
+    bool desktop,
+  ) {
+    return RefreshIndicator(
+      onRefresh: _refresh,
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(
+            child: _HeaderWithCards(
+              data: data,
+              negeri: _negeri,
+              desktop: desktop,
+            ),
+          ),
+          if (loading)
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (snap.hasError)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: _ErrorView(
+                message: DraftService.describeError(snap.error!),
+                onRetry: _refresh,
+              ),
+            )
+          else
+            _buildBody(context, data!, desktop),
+        ],
+      ),
     );
   }
 }
@@ -180,11 +274,6 @@ Widget _buildBodyCards({
     total: data.totalLots,
     onTap: negeri == null ? onPickNegeri : null,
   );
-  final source = Text(
-    'Sumber: RISDA GIS Server · Lot_Getah_Satu_Malaysia',
-    textAlign: TextAlign.center,
-    style: Theme.of(context).textTheme.bodySmall,
-  );
   if (!desktop) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -194,8 +283,6 @@ Widget _buildBodyCards({
         distribution,
         const SizedBox(height: 16),
         ranking,
-        const SizedBox(height: 12),
-        source,
       ],
     );
   }
@@ -217,8 +304,6 @@ Widget _buildBodyCards({
             Expanded(flex: 2, child: distribution),
           ],
         ),
-        const SizedBox(height: 16),
-        source,
       ],
     ),
   );
@@ -290,9 +375,10 @@ class _HeaderWithCards extends StatelessWidget {
                           ),
                         ),
                         // Opens the profile panel (HomeShell's end drawer).
-                        ProfileAvatarButton(
-                          onTap: () => Scaffold.of(context).openEndDrawer(),
-                        ),
+                        if (!kEmbedded)
+                          ProfileAvatarButton(
+                            onTap: () => Scaffold.of(context).openEndDrawer(),
+                          ),
                       ],
                     ),
                     const SizedBox(height: 22),
@@ -521,7 +607,6 @@ class _OverviewCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final totalArea = data.totalArea;
     final parts = [
       for (final s in [
         'Bertoreh',
@@ -531,8 +616,6 @@ class _OverviewCard extends StatelessWidget {
       ])
         data.statOf(data.byStatusTorehan, s),
     ];
-    final rate = totalArea == 0 ? 0.0 : parts[0].area / totalArea * 100;
-    final good = rate >= 50;
 
     return Card(
       child: Padding(
@@ -587,17 +670,13 @@ class _OverviewCard extends StatelessWidget {
             const SizedBox(height: 12),
             Row(
               children: [
-                Icon(
-                  good ? Icons.check_circle : Icons.info,
-                  size: 16,
-                  color: good ? smartGreen : smartOrange,
-                ),
+                const Icon(Icons.info, size: 16, color: smartRed),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    '${rate.toStringAsFixed(1)}% keluasan sedang ditoreh',
+                    '${fmtInt(parts[3].count)} Tiada data',
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: good ? smartGreen : smartOrange,
+                      color: smartRed,
                       fontWeight: FontWeight.w600,
                     ),
                   ),

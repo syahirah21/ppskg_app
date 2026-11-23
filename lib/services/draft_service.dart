@@ -14,7 +14,15 @@ class LotEdit {
   final int? tahunTanam;
   final String pengawai;
 
-  const LotEdit({this.status, this.tahunTanam, required this.pengawai});
+  /// The officer's note for a status in [ArcGisService.statusDenganCatatan].
+  final String? catatan;
+
+  const LotEdit({
+    this.status,
+    this.tahunTanam,
+    required this.pengawai,
+    this.catatan,
+  });
 
   /// E.g. "Bertoreh · Tahun 2015".
   String get summary =>
@@ -23,18 +31,22 @@ class LotEdit {
   /// Whether this fills in everything [lot] is missing, so it can be sent.
   bool completes(LotRecord lot) =>
       (!lot.needsStatus || status != null) &&
+      (!ArcGisService.perluCatatan(status) ||
+          (catatan?.trim().isNotEmpty ?? false)) &&
       (!lot.needsTahunTanam || LotRecord.validTahunTanam(tahunTanam));
 
   Map<String, dynamic> toJson() => {
     'status': status,
     'tahunTanam': tahunTanam,
     'pengawai': pengawai,
+    'catatan': catatan,
   };
 
   factory LotEdit.fromJson(Map<String, dynamic> j) => LotEdit(
     status: j['status'] as String?,
     tahunTanam: (j['tahunTanam'] as num?)?.toInt(),
     pengawai: j['pengawai'] as String? ?? '',
+    catatan: j['catatan'] as String?,
   );
 }
 
@@ -68,7 +80,7 @@ class LotDraft {
   });
 
   Map<String, dynamic> toJson() => {
-    'lot': lot.toAttributes(),
+    'lot': lot.toStoredAttributes(),
     'edit': edit.toJson(),
     'state': state.name,
     'updatedAt': updatedAt.toIso8601String(),
@@ -117,7 +129,7 @@ class SentRecord {
   bool get corrected => versions.length > 1;
 
   Map<String, dynamic> toJson() => {
-    'lot': lot.toAttributes(),
+    'lot': lot.toStoredAttributes(),
     'versions': [for (final v in versions) v.toJson()],
   };
 
@@ -140,8 +152,13 @@ enum SubmitResult { sent, queued, failed }
 class DraftService {
   DraftService._();
 
-  static const _draftsKey = 'drafts_v1';
-  static const _historyKey = 'sent_history_v1';
+  /// Whose work this is, inside SmartMap: officers sharing a laptop share its
+  /// browser storage, so each keeps their own. Empty in the phone app.
+  static String _owner = '';
+
+  static String get _draftsKey => 'drafts_v1$_owner';
+  static String get _historyKey => 'sent_history_v1$_owner';
+  static String get _resetKey => 'dashboard_test_reset_v1$_owner';
 
   /// Lots kept in [history]; the oldest are dropped beyond this.
   static const maxHistory = 500;
@@ -153,6 +170,18 @@ class DraftService {
   /// Lots sent from this device by GlobalID, oldest first, with every
   /// version sent (see [SentRecord]).
   static final history = ValueNotifier<Map<String, SentRecord>>({});
+
+  /// When the tester last pressed "Set semula" on the dashboard. Test
+  /// changes sent before this no longer count in its numbers (16-Nov-2026,
+  /// testing only: nothing is written to the layer).
+  static final testResetAt = ValueNotifier<DateTime?>(null);
+
+  /// Starts the dashboard's test numbers again from the layer's own.
+  static Future<void> resetTest() async {
+    final now = DateTime.now();
+    testResetAt.value = now;
+    await _prefs?.setString(_resetKey, now.toIso8601String());
+  }
 
   /// False after a request failed for lack of internet; true again after
   /// one succeeds.
@@ -178,7 +207,8 @@ class DraftService {
       drafts.value.values.where((d) => d.state == DraftState.menunggu).length;
 
   /// Loads what was kept on the device. Call once before the app starts.
-  static Future<void> init() async {
+  static Future<void> init({String? owner}) async {
+    if (owner != null) _owner = '_$owner';
     try {
       _prefs = await SharedPreferences.getInstance();
     } catch (e) {
@@ -195,6 +225,7 @@ class DraftService {
       for (final r in _readList(_historyKey).map(SentRecord.fromJson))
         r.lot.globalId: r,
     };
+    testResetAt.value = DateTime.tryParse(_prefs?.getString(_resetKey) ?? '');
     _timer ??= Timer.periodic(retryEvery, (_) {
       if (queuedCount > 0) sync();
     });
@@ -323,6 +354,15 @@ class DraftService {
   }
 
   static Future<void> _send(LotDraft d) async {
+    // DUMMY (21-Nov-2026): the layer has nowhere to keep the Catatan yet, so
+    // these statuses never reach the live layer, even with edits switched on.
+    if (ArcGisService.editsEnabled &&
+        ArcGisService.perluCatatan(d.edit.status)) {
+      throw StateError(
+        'Status "${d.edit.status}" belum boleh dihantar: '
+        'medan Catatan belum ada pada lapisan',
+      );
+    }
     if (ArcGisService.editsEnabled) {
       await _service.updateLot(
         d.lot.globalId,

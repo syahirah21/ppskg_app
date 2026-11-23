@@ -2,6 +2,9 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'embed.dart';
+import 'smartmap_api.dart';
+
 /// One row of a grouped statistics query: a category label with its lot
 /// count and total planted area (hectares).
 class GroupStat {
@@ -155,6 +158,11 @@ class LotRecord {
     'no_permohonan_esrm': noPermohonan,
   };
 
+  /// What drafts keep on the device. Inside SmartMap the laptop may be shared,
+  /// so the No. KP stays out of browser storage; a reopened draft shows "-".
+  Map<String, dynamic> toStoredAttributes() =>
+      kEmbedded ? (toAttributes()..remove('NOKP')) : toAttributes();
+
   /// Grant type from the start of LOT_ID, e.g. "KEKAL_1101070002148" ->
   /// "KEKAL" (the data has KEKAL and SAH).
   String get jenisGeran {
@@ -195,7 +203,8 @@ class LotRecord {
 }
 
 /// Reads statistics and lot records from the RISDA rubber-lot FeatureServer
-/// layer.
+/// layer: directly in the phone app, through SmartMap when [kEmbedded].
+/// SmartMap builds its own where clauses, so only plain values are sent to it.
 class ArcGisService {
   static const String layerUrl =
       'https://gisserver.risda.gov.my/arcgis/rest/services/'
@@ -207,11 +216,26 @@ class ArcGisService {
     'Bertoreh',
     'Tidak Bertoreh',
     'Getah Muda',
+    ...statusDenganCatatan,
   ];
+
+  /// Statuses that need a Catatan from the officer (21-Nov-2026).
+  /// DUMMY for now: the layer has no field for the note yet, so these are
+  /// only shown and kept on the phone; [DraftService] refuses to send them
+  /// to the live layer until the data team adds that field.
+  static const statusDenganCatatan = [
+    'Tukar Tanaman',
+    'Tanah Diambil Kerajaan',
+    'Pembinaan Bangunan Kekal',
+  ];
+
+  static bool perluCatatan(String? status) =>
+      statusDenganCatatan.contains(status);
 
   /// While false, saving an edit only previews it and never writes to the
   /// live layer. Turn on only once edits are approved and login is in place.
-  static const bool editsEnabled = false;
+  /// Inside SmartMap it follows SmartMap's PPSKG_EDIT_AKTIF setting.
+  static bool editsEnabled = false;
 
   /// Written to SRC_STATUS_TOREHAN / SRC_TAHUN_TANAMAN with every change so
   /// the layer records that the value came from this app (alongside BPKG, e-SRM and
@@ -256,10 +280,7 @@ class ArcGisService {
   /// Land mukims of one district with their lot counts, largest first.
   /// Lots with no mukim are left out.
   Future<List<GroupStat>> mukimOf(String negeri, String daerah) async {
-    final stats = await groupBy(
-      'MUKIM_TANAH',
-      where: whereForArea(negeri, daerah),
-    );
+    final stats = await groupBy('MUKIM_TANAH', negeri: negeri, daerah: daerah);
     return stats.where((g) => g.label != 'Tiada data').toList();
   }
 
@@ -271,6 +292,15 @@ class ArcGisService {
     required String daerah,
     String? mukim,
   }) async {
+    if (kEmbedded) {
+      final body = await SmartMapApi.get('lot/cari', {
+        'lot': lot,
+        'negeri': negeri,
+        'daerah': daerah,
+        'mukim': mukim,
+      });
+      return (_lotsFrom(body), _box(body['extent'] as List?));
+    }
     final where =
         '${whereForArea(negeri, daerah, mukim)} '
         'AND ${lotNumberWhere(lot)}';
@@ -281,7 +311,7 @@ class ArcGisService {
         'returnGeometry': 'false',
         'resultRecordCount': '10',
       }),
-      extentOf(where),
+      _extentWhere(where),
     ).wait;
     final lots = (body['features'] as List)
         .map((f) => LotRecord.fromAttributes(f['attributes']))
@@ -294,6 +324,17 @@ class ArcGisService {
   /// fetch it up front and open the district picker instantly.
   /// Placeholder values (blank, "TIADA DAERAH") are left out.
   Future<Map<String, List<GroupStat>>> allDaerah() async {
+    if (kEmbedded) {
+      final data = (await SmartMapApi.get('daerah'))['data'];
+      return {
+        if (data is Map)
+          for (final e in data.entries)
+            e.key as String: [
+              for (final d in e.value as List)
+                GroupStat(d['label'] as String, (d['n'] as num).toInt(), 0),
+            ],
+      };
+    }
     final body = await _query({
       'where': '1=1',
       'groupByFieldsForStatistics': 'NEGERI_TANAH,DAERAH_TANAH',
@@ -323,9 +364,39 @@ class ArcGisService {
     return byNegeri;
   }
 
-  /// Bounding box (WGS84) of the lots matching [where] as
+  /// Bounding box (WGS84) of the lots of an area (see [whereForArea]) as
   /// (south, west, north, east), or null when nothing matches.
-  Future<(double, double, double, double)?> extentOf(String where) async {
+  Future<(double, double, double, double)?> extentOf({
+    String? negeri,
+    String? daerah,
+    String? mukim,
+  }) async {
+    if (kEmbedded) {
+      final body = await SmartMapApi.get('extent', {
+        'negeri': negeri,
+        'daerah': daerah,
+        'mukim': mukim,
+      });
+      return _box(body['data'] as List?);
+    }
+    return _extentWhere(whereForArea(negeri, daerah, mukim));
+  }
+
+  static (double, double, double, double)? _box(List? e) => e == null
+      ? null
+      : (
+          (e[0] as num).toDouble(),
+          (e[1] as num).toDouble(),
+          (e[2] as num).toDouble(),
+          (e[3] as num).toDouble(),
+        );
+
+  static List<LotRecord> _lotsFrom(Map<String, dynamic> body) => [
+    for (final a in body['data'] as List)
+      LotRecord.fromAttributes(a as Map<String, dynamic>),
+  ];
+
+  Future<(double, double, double, double)?> _extentWhere(String where) async {
     final body = await _query({
       'where': where,
       'returnExtentOnly': 'true',
@@ -360,15 +431,37 @@ class ArcGisService {
   }
 
   /// A tiny request that succeeds only when the server can be reached.
-  Future<void> ping() => _query({
-    'where': '1=0',
-    'returnCountOnly': 'true',
-  }, timeout: const Duration(seconds: 10));
+  Future<void> ping() => kEmbedded
+      ? SmartMapApi.get('ping')
+      : _query({
+          'where': '1=0',
+          'returnCountOnly': 'true',
+        }, timeout: const Duration(seconds: 10));
 
-  /// Lot count and planted area grouped by [field], largest count first.
-  Future<List<GroupStat>> groupBy(String field, {String where = '1=1'}) async {
+  /// Lot count and planted area grouped by [field] within an area (see
+  /// [whereForArea]), largest count first.
+  Future<List<GroupStat>> groupBy(
+    String field, {
+    String? negeri,
+    String? daerah,
+  }) async {
+    if (kEmbedded) {
+      final body = await SmartMapApi.get('statistik', {
+        'medan': field,
+        'negeri': negeri,
+        'daerah': daerah,
+      });
+      return [
+        for (final r in body['data'] as List)
+          GroupStat(
+            r['label'] as String,
+            (r['n'] as num).toInt(),
+            (r['luas'] as num).toDouble(),
+          ),
+      ];
+    }
     final body = await _query({
-      'where': where,
+      'where': whereForArea(negeri, daerah),
       'groupByFieldsForStatistics': field,
       'outStatistics': jsonEncode([
         {
@@ -404,6 +497,17 @@ class ArcGisService {
     String? daerah,
     String? mukim,
   }) async {
+    if (kEmbedded) {
+      final body = await SmartMapApi.get('lot/titik', {
+        'lat': '$lat',
+        'lng': '$lng',
+        'negeri': negeri,
+        'daerah': daerah,
+        'mukim': mukim,
+      });
+      final a = body['data'] as Map<String, dynamic>?;
+      return a == null ? null : LotRecord.fromAttributes(a);
+    }
     final body = await _query({
       'where': whereForArea(negeri, daerah, mukim),
       'geometry': '$lng,$lat',
@@ -443,6 +547,19 @@ class ArcGisService {
     /// outlines keep their on-screen thickness on high-density screens.
     int dpi = 96,
   }) {
+    if (kEmbedded) {
+      return SmartMapApi.url('imej', {
+        'xmin': '$xmin',
+        'ymin': '$ymin',
+        'xmax': '$xmax',
+        'ymax': '$ymax',
+        'saiz': '$size',
+        'dpi': '$dpi',
+        'negeri': negeri,
+        'daerah': daerah,
+        'mukim': mukim,
+      }).toString();
+    }
     Map<String, Object> fill(List<int> rgb) => {
       'type': 'esriSFS',
       'style': 'esriSFSSolid',
@@ -540,6 +657,17 @@ class ArcGisService {
     String lot = '',
     int limit = 50,
   }) async {
+    if (kEmbedded) {
+      return _lotsFrom(
+        await SmartMapApi.get('lot/belum-lengkap', {
+          'q': name,
+          'tapisan': filter.name,
+          'mukim': mukim,
+          'lot': lot,
+          'had': '$limit',
+        }),
+      );
+    }
     final body = await _query({
       'where': incompleteWhereFor(name, filter, mukim, lot),
       'outFields': LotRecord.fields,
@@ -559,6 +687,15 @@ class ArcGisService {
     String mukim = '',
     String lot = '',
   }) async {
+    if (kEmbedded) {
+      final body = await SmartMapApi.get('lot/belum-lengkap/bilangan', {
+        'q': name,
+        'tapisan': filter.name,
+        'mukim': mukim,
+        'lot': lot,
+      });
+      return (body['data'] as num).toInt();
+    }
     final body = await _query({
       'where': incompleteWhereFor(name, filter, mukim, lot),
       'returnCountOnly': 'true',
@@ -579,6 +716,15 @@ class ArcGisService {
   }) async {
     if (!editsEnabled) {
       throw StateError('Edits are disabled (preview mode)');
+    }
+    if (kEmbedded) {
+      // SmartMap writes the signed-in officer's name itself.
+      await SmartMapApi.post('lot/kemaskini', {
+        'global_id': globalId,
+        'status': status,
+        'tahun_tanam': tahunTanam,
+      });
+      return;
     }
     final res = await _client
         .post(

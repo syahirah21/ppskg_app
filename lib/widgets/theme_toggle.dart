@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/embed.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 
@@ -9,13 +10,15 @@ void toggleThemeMode() =>
     ? ThemeMode.light
     : ThemeMode.dark;
 
-/// Round sun/moon button for the brown headers (phone dashboard, login).
+/// Round sun/moon button for the brown headers (phone dashboard).
 /// Shows the current mode: a sun in light mode, a moon in dark mode.
 class ThemeModeButton extends StatelessWidget {
   const ThemeModeButton({super.key});
 
   @override
   Widget build(BuildContext context) {
+    // Inside SmartMap the theme follows SmartMap's own switch.
+    if (kEmbedded) return const SizedBox.shrink();
     return ValueListenableBuilder<ThemeMode>(
       valueListenable: AppState.themeMode,
       builder: (context, mode, _) {

@@ -158,12 +158,19 @@ void main() {
     expect(layer['drawingInfo']['renderer']['field1'], 'STATUS_TOREHAN');
   });
 
-  test('officers choose from the three layer statuses', () {
+  test('officers choose from the three layer statuses and three with a note',
+      () {
     expect(ArcGisService.statusTorehanOptions, [
       'Bertoreh',
       'Tidak Bertoreh',
       'Getah Muda',
+      'Tukar Tanaman',
+      'Tanah Diambil Kerajaan',
+      'Pembinaan Bangunan Kekal',
     ]);
+    expect(ArcGisService.perluCatatan('Tukar Tanaman'), isTrue);
+    expect(ArcGisService.perluCatatan('Bertoreh'), isFalse);
+    expect(ArcGisService.perluCatatan(null), isFalse);
   });
 
   test('update matches by GlobalID and records source and officer', () {

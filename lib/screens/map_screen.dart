@@ -5,6 +5,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../services/arcgis_service.dart';
+import '../services/embed.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/negeri_picker.dart';
@@ -243,9 +244,7 @@ class _MapScreenState extends State<MapScreen>
     }
     setState(() => _loadingDaerah = true);
     try {
-      final e = await _service.extentOf(
-        ArcGisService.whereForArea(negeri, daerah),
-      );
+      final e = await _service.extentOf(negeri: negeri, daerah: daerah);
       if (e == null) return;
       final bounds = LatLngBounds(LatLng(e.$1, e.$2), LatLng(e.$3, e.$4));
       _extentCache['$negeri|$daerah'] = bounds;
@@ -301,7 +300,9 @@ class _MapScreenState extends State<MapScreen>
     setState(() => _loadingMukim = true);
     try {
       final e = await _service.extentOf(
-        ArcGisService.whereForArea(negeri, daerah, mukim),
+        negeri: negeri,
+        daerah: daerah,
+        mukim: mukim,
       );
       if (e == null) return;
       final bounds = LatLngBounds(LatLng(e.$1, e.$2), LatLng(e.$3, e.$4));
@@ -508,8 +509,8 @@ class _MapScreenState extends State<MapScreen>
               const LocationPill(solid: true),
               const Spacer(),
               // Phones get the light/dark button here; desktop has it in
-              // the sidebar.
-              if (!isDesktop(context)) ...[
+              // the sidebar. Inside SmartMap it follows SmartMap's switch.
+              if (!isDesktop(context) && !kEmbedded) ...[
                 ValueListenableBuilder<ThemeMode>(
                   valueListenable: AppState.themeMode,
                   builder: (context, mode, _) => _RoundButton(

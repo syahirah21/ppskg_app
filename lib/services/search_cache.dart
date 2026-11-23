@@ -3,9 +3,12 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'arcgis_service.dart';
+import 'embed.dart';
 
 /// The last few Cari & Kemaskini lists, kept on the device so the screen
-/// still shows lots when there's no internet.
+/// still shows lots when there's no internet. Not inside SmartMap: it can't
+/// run offline, and whole lists of names and No. KP shouldn't stay in the
+/// browser of a laptop that may be shared.
 class SearchCache {
   SearchCache._();
 
@@ -28,6 +31,7 @@ class SearchCache {
     List<LotRecord> results,
     Map<IncompleteFilter, int> counts,
   ) async {
+    if (kEmbedded) return;
     final all = await _all()
       ..remove(key);
     all[key] = {
@@ -52,6 +56,7 @@ class SearchCache {
   static Future<(List<LotRecord>, Map<IncompleteFilter, int>, DateTime)?> get(
     String key,
   ) async {
+    if (kEmbedded) return null;
     final e = (await _all())[key] as Map<String, dynamic>?;
     if (e == null) return null;
     final counts = e['counts'] as Map<String, dynamic>;

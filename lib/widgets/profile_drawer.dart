@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
+import '../services/embed.dart';
+import '../state/app_state.dart';
 import '../theme.dart';
+import 'apps_button.dart';
 import 'theme_toggle.dart';
 
 /// Round gold avatar with the signed-in officer's initials, for the
@@ -112,6 +115,28 @@ class ProfileDrawer extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // Back to the app list to choose another app. Not shown on
+                  // the app list itself, nor inside SmartMap's website.
+                  if (!kEmbedded && AppState.app.value != null) ...[
+                    FilledButton.icon(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        AppsButton.openList();
+                      },
+                      icon: const Icon(Icons.apps_rounded, size: 18),
+                      label: const Text(
+                        'Tukar aplikasi',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
                   FilledButton.icon(
                     onPressed: () => _confirmLogout(context),
                     icon: const Icon(Icons.logout, size: 18),
