@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import '../hos_smartmap.dart' show kNunito;
 
 import 'malaysia_dots.dart';
 
@@ -96,7 +97,7 @@ class _MalaysiaMapState extends State<MalaysiaMap>
 
     // The name above the pin, kept inside the map's width.
     final style = const TextStyle(
-      fontFamily: 'Nunito',
+      fontFamily: kNunito,
       fontSize: 11,
       fontWeight: FontWeight.w800,
       color: MalaysiaMap.labelText,

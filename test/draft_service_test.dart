@@ -52,31 +52,23 @@ void main() {
     expect(_edit.completes(lot), isTrue);
   });
 
-  test('a status with a note needs the Catatan, and the note is kept', () async {
+  test('a reset puts the lot back and is kept as such (25-Nov-2026)', () async {
     final lot = _lot('{A}');
-    expect(
-      const LotEdit(
-        status: 'Tukar Tanaman',
-        tahunTanam: 2015,
-        pengawai: 'ALI',
-      ).completes(lot),
-      isFalse,
-    );
-    const edit = LotEdit(
-      status: 'Tukar Tanaman',
-      tahunTanam: 2015,
+    await DraftService.submit(lot, _edit);
+    const reset = LotEdit(
       pengawai: 'ALI',
-      catatan: 'Tanaman telah bertukar kepada sawit.',
+      kosongStatus: true,
+      kosongTahun: true,
     );
-    expect(edit.completes(lot), isTrue);
-
-    await DraftService.saveDraft(lot, edit);
-    DraftService.drafts.value = {};
-    await DraftService.init();
-    expect(
-      DraftService.drafts.value['{A}']!.edit.catatan,
-      'Tanaman telah bertukar kepada sawit.',
-    );
+    expect(reset.completes(lot), isTrue);
+    expect(reset.summary, 'Dikosongkan');
+    expect(await DraftService.submit(lot, reset), SubmitResult.sent);
+    final r = DraftService.history.value['{A}']!;
+    expect(r.versions, hasLength(2));
+    expect(r.latest.edit.status, isNull);
+    // Read back after a restart.
+    final back = LotEdit.fromJson(r.latest.edit.toJson());
+    expect([back.kosongStatus, back.kosongTahun], [true, true]);
   });
 
   test('drafts are saved and read back after a restart', () async {

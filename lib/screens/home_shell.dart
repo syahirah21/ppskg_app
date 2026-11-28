@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../hos_smartmap.dart' show aset;
 import 'package:flutter/services.dart';
 
 import '../services/auth_service.dart';
@@ -8,9 +9,9 @@ import '../services/embed_bridge.dart';
 import '../widgets/apps_button.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
-import '../widgets/profile_drawer.dart';
 import 'dashboard_screen.dart';
 import 'map_screen.dart';
+import 'profile_screen.dart';
 import 'search_screen.dart';
 
 /// One tab of the app, shown in the bottom bar on phones and in the
@@ -100,6 +101,21 @@ class _HomeShellState extends State<HomeShell> {
       _select(AppState.ppskgTab);
       AppState.ppskgTab = 0;
     }
+    // A tab asked for from inside another (a row in the profile panel).
+    AppState.tabDiminta.addListener(_tabDiminta);
+  }
+
+  void _tabDiminta() {
+    final i = AppState.tabDiminta.value;
+    if (i == null) return;
+    AppState.tabDiminta.value = null;
+    _select(i);
+  }
+
+  @override
+  void dispose() {
+    AppState.tabDiminta.removeListener(_tabDiminta);
+    super.dispose();
   }
 
   @override
@@ -201,7 +217,7 @@ class _Sidebar extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
             child: Row(
               children: [
-                Image.asset('assets/images/risda_logo.png', height: 42),
+                Image.asset(aset('assets/images/risda_logo.png'), height: 42),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(

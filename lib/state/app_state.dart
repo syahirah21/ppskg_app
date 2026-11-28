@@ -34,4 +34,13 @@ class AppState {
   /// True while Log masuk plays its hand-over animation after signing in,
   /// so the app list waits until it ends.
   static final holdLogin = ValueNotifier<bool>(false);
+
+  /// A PPSKG tab to switch to (0 Dashboard, 1 Peta, 2 Cari & Kemaskini,
+  /// 3 Profil), asked for from inside a tab, e.g. the avatar or a Profil row.
+  /// HomeShell switches and sets it back to null.
+  static final tabDiminta = ValueNotifier<int?>(null);
+
+  /// Which list Cari & Kemaskini should open, asked for from Profil:
+  /// 'draf' or 'sejarah'. Cari & Kemaskini opens it and sets it back to null.
+  static final cariPaparan = ValueNotifier<String?>(null);
 }

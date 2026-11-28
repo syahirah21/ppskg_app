@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../hos_smartmap.dart' show kNunito;
 
 /// The picture on Pengenalan (22-Nov-2026): a small floating piece of RISDA
 /// land drawn isometric, with rows of rubber trees in smallholder lots, two
@@ -970,7 +971,7 @@ class IsoEstatePainter extends CustomPainter {
       text: TextSpan(
         text: text,
         style: const TextStyle(
-          fontFamily: 'Nunito',
+          fontFamily: kNunito,
           fontSize: 8.5,
           fontWeight: FontWeight.w800,
           color: Color(0xFFFCF1D2),

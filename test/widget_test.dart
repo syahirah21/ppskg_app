@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:ppskg_app/services/arcgis_service.dart';
 
 LotRecord _lot(String nokp, {String? status = 'Bertoreh', int? tahun = 2010}) =>
@@ -158,52 +160,52 @@ void main() {
     expect(layer['drawingInfo']['renderer']['field1'], 'STATUS_TOREHAN');
   });
 
-  test('officers choose from the three layer statuses and three with a note',
-      () {
+  test('officers choose from the three layer statuses', () {
     expect(ArcGisService.statusTorehanOptions, [
       'Bertoreh',
       'Tidak Bertoreh',
       'Getah Muda',
-      'Tukar Tanaman',
-      'Tanah Diambil Kerajaan',
-      'Pembinaan Bangunan Kekal',
     ]);
-    expect(ArcGisService.perluCatatan('Tukar Tanaman'), isTrue);
-    expect(ArcGisService.perluCatatan('Bertoreh'), isFalse);
-    expect(ArcGisService.perluCatatan(null), isFalse);
   });
 
-  test('update matches by GlobalID and records source and officer', () {
-    final body = ArcGisService.buildLotUpdate(
-      '{ABC}',
-      status: 'Tidak Bertoreh',
-      tahunTanam: 2015,
-      namaPengawai: 'ALI BIN ABU',
-    );
-    expect(body['useGlobalIds'], 'true');
-    final attrs = (jsonDecode(body['updates']!) as List).single['attributes'];
-    expect(attrs, {
-      'GlobalID': '{ABC}',
-      'STATUS_TOREHAN': 'Tidak Bertoreh',
-      'SRC_STATUS_TOREHAN': ArcGisService.editSource,
-      'TAHUN_TANAMAN': 2015,
-      'SRC_TAHUN_TANAMAN': ArcGisService.editSource,
-      'NAMA_PENGAWAI': 'ALI BIN ABU',
-    });
-  });
+  test(
+    'a change goes through SmartMap with the token, never to the layer',
+    () async {
+      late http.Request sent;
+      final service = ArcGisService(
+        MockClient((r) async {
+          sent = r;
+          return http.Response('{"ok":true}', 200);
+        }),
+      );
+      ArcGisService.editsEnabled = true;
+      addTearDown(() => ArcGisService.editsEnabled = false);
+      await service.updateLot('{ABC}', namaPengawai: 'ALI', kosongStatus: true);
+      expect(sent.url.path, endsWith('/api/v1/ppskg/lot/kemaskini'));
+      expect(sent.url.host, isNot(contains('gisserver')));
+      expect(jsonDecode(sent.body), {
+        'global_id': '{ABC}',
+        'status': null,
+        'tahun_tanam': null,
+        'kosongkan_status': true,
+      });
+    },
+  );
 
-  test('update only sends the fields that were filled in', () {
-    final body = ArcGisService.buildLotUpdate(
-      '{ABC}',
-      tahunTanam: 2001,
-      namaPengawai: 'ALI',
+  test('a refusal from SmartMap is shown to the officer', () async {
+    final service = ArcGisService(
+      MockClient(
+        (_) async => http.Response(
+          '{"message":"Lot ini telah dikemaskini oleh pegawai lain selepas anda."}',
+          409,
+        ),
+      ),
     );
-    final attrs = (jsonDecode(body['updates']!) as List).single['attributes'];
-    expect(attrs, {
-      'GlobalID': '{ABC}',
-      'TAHUN_TANAMAN': 2001,
-      'SRC_TAHUN_TANAMAN': ArcGisService.editSource,
-      'NAMA_PENGAWAI': 'ALI',
-    });
+    ArcGisService.editsEnabled = true;
+    addTearDown(() => ArcGisService.editsEnabled = false);
+    expect(
+      service.updateLot('{ABC}', namaPengawai: 'ALI', status: 'Bertoreh'),
+      throwsA(predicate((e) => '$e'.contains('pegawai lain'))),
+    );
   });
 }

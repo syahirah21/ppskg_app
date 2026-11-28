@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import '../hos_smartmap.dart' show kNunito;
+
 /// The Log masuk scene (22-Nov-2026, design B): Malaysia drawn in glowing
 /// gold dots, a light sweeping across it, signals travelling from RISDA HQ
 /// to estates in each state, and a status line underneath. A finger on the
@@ -93,7 +95,7 @@ class _LoginDotMapState extends State<LoginDotMap>
               _statuses[_status].toUpperCase(),
               key: ValueKey(_status),
               style: const TextStyle(
-                fontFamily: 'Nunito',
+                fontFamily: kNunito,
                 fontSize: 11,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 2.4,

@@ -17,29 +17,53 @@ class LotEdit {
   /// The officer's note for a status in [ArcGisService.statusDenganCatatan].
   final String? catatan;
 
+  /// A correction that puts the status back to empty, as it was before this
+  /// officer's first change (25-Nov-2026: the chosen status tapped again and
+  /// Hantar pressed with nothing ticked).
+  final bool kosongStatus;
+
+  /// Likewise for the planting year: back to the lot's original value.
+  final bool kosongTahun;
+
   const LotEdit({
     this.status,
     this.tahunTanam,
     required this.pengawai,
     this.catatan,
+    this.kosongStatus = false,
+    this.kosongTahun = false,
   });
 
-  /// E.g. "Bertoreh · Tahun 2015".
-  String get summary =>
-      [?status, if (tahunTanam != null) 'Tahun $tahunTanam'].join(' · ');
+  /// Whether this puts any value back to how it was.
+  bool get dikosongkan => kosongStatus || kosongTahun;
+
+  /// E.g. "Bertoreh · Tahun 2015", or "Status dikosongkan".
+  String get summary {
+    final parts = [
+      ?status,
+      if (kosongStatus) 'Status dikosongkan',
+      if (tahunTanam != null) 'Tahun $tahunTanam',
+      if (kosongTahun) 'Tahun dikembalikan',
+    ];
+    return kosongStatus && kosongTahun ? 'Dikosongkan' : parts.join(' · ');
+  }
 
   /// Whether this fills in everything [lot] is missing, so it can be sent.
   bool completes(LotRecord lot) =>
-      (!lot.needsStatus || status != null) &&
+      (!lot.needsStatus || status != null || kosongStatus) &&
       (!ArcGisService.perluCatatan(status) ||
           (catatan?.trim().isNotEmpty ?? false)) &&
-      (!lot.needsTahunTanam || LotRecord.validTahunTanam(tahunTanam));
+      (!lot.needsTahunTanam ||
+          kosongTahun ||
+          LotRecord.validTahunTanam(tahunTanam));
 
   Map<String, dynamic> toJson() => {
     'status': status,
     'tahunTanam': tahunTanam,
     'pengawai': pengawai,
     'catatan': catatan,
+    if (kosongStatus) 'kosongStatus': true,
+    if (kosongTahun) 'kosongTahun': true,
   };
 
   factory LotEdit.fromJson(Map<String, dynamic> j) => LotEdit(
@@ -47,6 +71,8 @@ class LotEdit {
     tahunTanam: (j['tahunTanam'] as num?)?.toInt(),
     pengawai: j['pengawai'] as String? ?? '',
     catatan: j['catatan'] as String?,
+    kosongStatus: j['kosongStatus'] == true,
+    kosongTahun: j['kosongTahun'] == true,
   );
 }
 
@@ -369,6 +395,8 @@ class DraftService {
         status: d.edit.status,
         tahunTanam: d.edit.tahunTanam,
         namaPengawai: d.edit.pengawai,
+        kosongStatus: d.edit.kosongStatus,
+        kosongTahun: d.edit.kosongTahun,
       );
     } else {
       // Preview: nothing is written; only check the server is reachable so

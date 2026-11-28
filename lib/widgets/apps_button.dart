@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../hos_smartmap.dart' show HosSmartMap;
 import '../services/embed.dart';
 import '../state/app_state.dart';
 
@@ -12,7 +13,10 @@ class AppsButton extends StatelessWidget {
 
   const AppsButton({super.key, this.onMap = false});
 
-  static void openList() => AppState.app.value = null;
+  /// Inside the combined SmartMap app, its Pilih Modul (hos_smartmap.dart).
+  static void openList() => HosSmartMap.aktif
+      ? HosSmartMap.tukarModul?.call()
+      : AppState.app.value = null;
 
   @override
   Widget build(BuildContext context) {

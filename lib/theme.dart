@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'hos_smartmap.dart' show kNunito;
 import 'services/embed.dart';
 
 // Colours matched to the RISDA SmartMap web app: dark brown sidebar,
@@ -34,7 +35,7 @@ const double desktopTextScale = kEmbedded ? 1.0 : 0.88;
 /// Inside SmartMap the app uses SmartMap's font and text sizes (Plus Jakarta
 /// Sans, 14px body, 12px labels, 24px page title), so PPSKG reads like the
 /// other modules (21-Nov-2026). The phone app keeps Nunito.
-const String appFont = kEmbedded ? 'PlusJakartaSans' : 'Nunito';
+const String appFont = kEmbedded ? 'PlusJakartaSans' : kNunito;
 const double _body = kEmbedded ? 14 : 13.5;
 
 /// Widest the desktop page content grows before it is centred.

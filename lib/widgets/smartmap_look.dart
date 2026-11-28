@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../hos_smartmap.dart' show kNunito, aset;
 import 'package:google_fonts/google_fonts.dart';
 
 /// The look shared by the phone app's front screens (Mula, Log masuk and
@@ -83,7 +84,7 @@ class Sm {
     Color color = forest,
     FontWeight weight = FontWeight.w800,
   }) => TextStyle(
-    fontFamily: 'Nunito',
+    fontFamily: kNunito,
     fontSize: size,
     fontWeight: weight,
     color: color,
@@ -94,7 +95,7 @@ class Sm {
   /// [base] with Nunito (bundled in assets/fonts) for all its text: the
   /// rounded look of Pengenalan and Log masuk.
   static ThemeData front(ThemeData base) {
-    const family = 'Nunito';
+    const family = kNunito;
     return base.copyWith(
       textTheme: base.textTheme.apply(fontFamily: family),
       primaryTextTheme: base.primaryTextTheme.apply(fontFamily: family),
@@ -123,7 +124,7 @@ class SmLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Image.asset(
-    'assets/images/smartmap_logo.png',
+    aset('assets/images/smartmap_logo.png'),
     width: width,
     height: width * 859 / 742,
     semanticLabel: 'Logo RISDA SmartMap',

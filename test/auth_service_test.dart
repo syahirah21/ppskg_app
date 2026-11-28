@@ -72,7 +72,7 @@ void main() {
         isA<AuthException>().having(
           (e) => e.message,
           'message',
-          contains('Tidak dapat menghubungi'),
+          contains('Tiada sambungan internet'),
         ),
       ),
     );

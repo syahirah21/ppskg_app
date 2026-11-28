@@ -85,7 +85,7 @@ class AuthService {
   static const _profileKey = 'ppskg_profil';
   static const _timeout = Duration(seconds: 20);
   static const _noServer =
-      'Tidak dapat menghubungi pelayan SmartMap. Sila cuba sebentar lagi.';
+      'Tiada sambungan internet. Sila semak sambungan anda dan cuba lagi.';
 
   @visibleForTesting
   static http.Client client = http.Client();
@@ -195,6 +195,19 @@ class AuthService {
     SmartMapApi.csrf = me['csrf'] as String?;
     _accept(me, DateTime.now());
   }
+
+  /// Inside the combined SmartMap app (hos_smartmap.dart): that app signed in
+  /// once for every module and hands PPSKG its token and the profile PPSKG's own
+  /// login would have answered.
+  static Future<void> pasangSesi(String token, Map<String, dynamic> profil) async {
+    _token = token;
+    _accept(profil, DateTime.now());
+    await _save();
+  }
+
+  /// Inside the combined SmartMap app: it signed out (and revoked the token)
+  /// itself, so only forget the session on this phone.
+  static Future<void> lupakanSesi() => _clear();
 
   static Future<void> logout() async {
     final headers = _headers;

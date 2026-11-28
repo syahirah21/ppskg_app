@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../hos_smartmap.dart' show kNunito, kDalamSmartMap;
 import 'package:flutter/services.dart';
 
 import '../widgets/iso_estate.dart';
@@ -45,7 +46,7 @@ const _pages = [
   _Page(
     eyebrow: 'RPG',
     eyebrowColor: Color(0xFFF2A06E),
-    status: 'Akan datang',
+    status: kDalamSmartMap ? 'Dibuka' : 'Akan datang',
     title: 'Jejak penyakit getah dan rawatannya.',
     legend: [
       (Sm.rpg, 'Kawasan dijangkiti', _Mark.dot),
@@ -56,7 +57,7 @@ const _pages = [
   _Page(
     eyebrow: 'AGRONOMI',
     eyebrowColor: Color(0xFFB3D88F),
-    status: 'Akan datang',
+    status: kDalamSmartMap ? 'Dibuka' : 'Akan datang',
     title: 'Data kajian lapangan, disahkan di lokasi.',
     legend: [
       (Sm.agronomi, 'Titik sampel', _Mark.dot),
@@ -74,13 +75,6 @@ const _pages = [
         'peta yang sama.',
     background: Color(0xFF34240F),
   ),
-];
-
-/// The figure card shown over the map for each app.
-const _stats = [
-  ('PAHANG', '1,284 lot', '68% sedang ditoreh'),
-  ('RAUB · DIPANTAU', '37 kawasan', '12 telah dirawat'),
-  ('KAJIAN 2026', '24 sampel', '18 telah disahkan'),
 ];
 
 /// Pengenalan (redesigned 15-Nov-2026): shown the first time the phone app
@@ -225,7 +219,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                                 style: TextButton.styleFrom(
                                   foregroundColor: _D.soft,
                                   textStyle: const TextStyle(
-                                    fontFamily: 'Nunito',
+                                    fontFamily: kNunito,
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -421,62 +415,7 @@ class _Stage extends StatelessWidget {
             ),
           ),
         ),
-        // Figure card for the current app.
-        for (var i = 0; i < _stats.length; i++)
-          Positioned(
-            left: 22,
-            top: 6 + (i - p) * 10,
-            child: Opacity(
-              opacity: (1 - (p - i).abs()).clamp(0.0, 1.0) * (1 - e),
-              child: _StatCard(stat: _stats[i]),
-            ),
-          ),
       ],
-    );
-  }
-}
-
-class _StatCard extends StatelessWidget {
-  final (String, String, String) stat;
-
-  const _StatCard({required this.stat});
-
-  @override
-  Widget build(BuildContext context) {
-    final (k, v, sub) = stat;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 9, 14, 9),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Sm.line),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x400E1C12),
-            blurRadius: 26,
-            offset: Offset(0, 12),
-            spreadRadius: -18,
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            k,
-            style: const TextStyle(
-              fontSize: 9,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.1,
-              color: Sm.muted,
-            ),
-          ),
-          Text(v, style: Sm.round(size: 18, color: Sm.ink)),
-          const SizedBox(height: 2),
-          Text(sub, style: const TextStyle(fontSize: 10, color: Sm.muted)),
-        ],
-      ),
     );
   }
 }
@@ -491,8 +430,9 @@ class _Lens extends StatelessWidget {
 
   static const _items = [
     ('PPSKG', Sm.teal, false),
-    ('RPG', Sm.rpg, true),
-    ('Agronomi', Sm.leaf, true),
+    // Locked until they open; all three open in the combined SmartMap app.
+    ('RPG', Sm.rpg, !kDalamSmartMap),
+    ('Agronomi', Sm.leaf, !kDalamSmartMap),
   ];
 
   /// The chosen button's colour for each app.
@@ -532,7 +472,7 @@ class _Lens extends StatelessWidget {
               text: TextSpan(
                 text: label,
                 style: const TextStyle(
-                  fontFamily: 'Nunito',
+                  fontFamily: kNunito,
                   fontSize: 11.5,
                   fontWeight: FontWeight.w700,
                 ),

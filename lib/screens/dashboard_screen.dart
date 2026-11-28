@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import '../hos_smartmap.dart' show aset;
 
 import '../services/arcgis_service.dart';
 import '../services/draft_service.dart';
@@ -116,15 +119,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
   /// The selected state, shared with the Map tab.
   String? get _negeri => AppState.negeri.value;
 
+  StreamSubscription<LotDraft>? _sentSub;
+
   @override
   void initState() {
     super.initState();
     _future = _load();
     AppState.negeri.addListener(_onNegeriChanged);
+    // Live (25-Nov-2026): each update sent changes the layer, so read the
+    // numbers again and Tiada data goes down (or back up after a reset).
+    _sentSub = DraftService.sent.listen((_) {
+      if (ArcGisService.editsEnabled && mounted) _onNegeriChanged();
+    });
   }
 
   @override
   void dispose() {
+    _sentSub?.cancel();
     AppState.negeri.removeListener(_onNegeriChanged);
     super.dispose();
   }
@@ -351,7 +362,7 @@ class _HeaderWithCards extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Image.asset('assets/images/risda_logo.png', height: 40),
+                        Image.asset(aset('assets/images/risda_logo.png'), height: 40),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Column(

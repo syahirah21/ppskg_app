@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../hos_smartmap.dart' show aset;
 import 'package:flutter/services.dart';
 
 import '../widgets/smartmap_look.dart';
@@ -366,7 +367,7 @@ class _Collage extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),
                     child: Image.asset(
-                      'assets/images/risda_logo.png',
+                      aset('assets/images/risda_logo.png'),
                       width: 72,
                       height: 72,
                     ),

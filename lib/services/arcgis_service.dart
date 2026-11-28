@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'auth_service.dart';
 import 'embed.dart';
 import 'smartmap_api.dart';
 
@@ -705,7 +706,9 @@ class ArcGisService {
 
   /// Writes the officer's entries for one lot, matched by GlobalID: a new
   /// STATUS_TOREHAN and/or TAHUN_TANAMAN (each with its source), plus the
-  /// officer's name.
+  /// officer's name. [kosongStatus] / [kosongTahun] put the value back to
+  /// what the lot held before (an officer undoing their own change; SmartMap
+  /// finds that value in its record).
   ///
   /// Throws while [editsEnabled] is false so nothing can reach the server.
   Future<void> updateLot(
@@ -713,65 +716,55 @@ class ArcGisService {
     String? status,
     int? tahunTanam,
     required String namaPengawai,
+    bool kosongStatus = false,
+    bool kosongTahun = false,
   }) async {
     if (!editsEnabled) {
       throw StateError('Edits are disabled (preview mode)');
     }
     if (kEmbedded) {
-      // SmartMap writes the signed-in officer's name itself.
+      // SmartMap writes the signed-in officer's name itself, and restores
+      // the old values from its own record of the change.
       await SmartMapApi.post('lot/kemaskini', {
         'global_id': globalId,
         'status': status,
         'tahun_tanam': tahunTanam,
+        if (kosongStatus) 'kosongkan_status': true,
+        if (kosongTahun) 'kosongkan_tahun': true,
       });
       return;
     }
+    // The phone goes through SmartMap too (25-Nov-2026), never straight to
+    // the layer: SmartMap checks the Edit tick against the officer's token,
+    // writes their name itself, keeps the record and restores old values on
+    // a reset.
     final res = await _client
         .post(
-          Uri.parse('$layerUrl/applyEdits'),
-          body: buildLotUpdate(
-            globalId,
-            status: status,
-            tahunTanam: tahunTanam,
-            namaPengawai: namaPengawai,
-          ),
+          Uri.parse('$kSmartMapUrl/api/v1/ppskg/lot/kemaskini'),
+          headers: {
+            ...AuthService.apiHeaders,
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'global_id': globalId,
+            'status': status,
+            'tahun_tanam': tahunTanam,
+            if (kosongStatus) 'kosongkan_status': true,
+            if (kosongTahun) 'kosongkan_tahun': true,
+          }),
         )
         .timeout(const Duration(seconds: 60));
-    final body = jsonDecode(res.body) as Map<String, dynamic>;
-    final result = (body['updateResults'] as List?)?.firstOrNull;
-    if (result == null || result['success'] != true) {
-      throw Exception(
-        body['error']?['message'] ??
-            result?['error']?['description'] ??
-            'Update failed',
-      );
-    }
+    if (res.statusCode < 400) return;
+    String? mesej;
+    try {
+      final body = jsonDecode(res.body);
+      if (body is Map) {
+        final ralat = body['ralat'];
+        mesej = (ralat is Map ? ralat['mesej'] : null) ?? body['message'];
+      }
+    } catch (_) {}
+    throw Exception(
+      mesej ?? 'Kemaskini ditolak oleh SmartMap (${res.statusCode}).',
+    );
   }
-
-  /// The applyEdits form body for one lot. Only the fields given are sent.
-  static Map<String, String> buildLotUpdate(
-    String globalId, {
-    String? status,
-    int? tahunTanam,
-    required String namaPengawai,
-  }) => {
-    'f': 'json',
-    'useGlobalIds': 'true',
-    'updates': jsonEncode([
-      {
-        'attributes': {
-          'GlobalID': globalId,
-          if (status != null) ...{
-            'STATUS_TOREHAN': status,
-            'SRC_STATUS_TOREHAN': editSource,
-          },
-          if (tahunTanam != null) ...{
-            'TAHUN_TANAMAN': tahunTanam,
-            'SRC_TAHUN_TANAMAN': editSource,
-          },
-          'NAMA_PENGAWAI': namaPengawai,
-        },
-      },
-    ]),
-  };
 }

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../hos_smartmap.dart' show aset, kNunito, HosSmartMap;
 import '../services/auth_service.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
@@ -54,7 +55,14 @@ class _LoginScreenState extends State<LoginScreen>
   /// The server refused these details: the password box is outlined in red
   /// until the officer types again.
   bool _bad = false;
-  String? _error = AuthService.takeNotice();
+  String? _error = _notis();
+
+  /// Why the officer was signed out: the combined app's reason, or PPSKG's.
+  static String? _notis() {
+    final n = HosSmartMap.notis;
+    HosSmartMap.notis = null;
+    return n ?? AuthService.takeNotice();
+  }
 
   bool get _filled =>
       _username.text.trim().isNotEmpty && _password.text.isNotEmpty;
@@ -118,7 +126,11 @@ class _LoginScreenState extends State<LoginScreen>
     // Keep this screen up after signing in until the hand-over animation ends.
     AppState.holdLogin.value = true;
     try {
-      await AuthService.login(_username.text, _password.text);
+      // Inside the combined app this signs in to every module at once.
+      await (HosSmartMap.logMasuk ?? AuthService.login)(
+        _username.text,
+        _password.text,
+      );
       await _saveRemember();
       if (!desktop && mounted) {
         // The welcome screen: it stays a few seconds, or until Teruskan.
@@ -338,7 +350,7 @@ class _LoginScreenState extends State<LoginScreen>
         if (_boot)
           Positioned.fill(
             child: LoginWelcome(
-              name: AuthService.user.value?.displayName ?? '',
+              name: HosSmartMap.penggunaPaparan.value?.displayName ?? '',
               onContinue: () {
                 final done = _welcomeDone;
                 if (done != null && !done.isCompleted) done.complete();
@@ -477,7 +489,7 @@ class _LoginScreenState extends State<LoginScreen>
                                                       horizontal: 8,
                                                     ),
                                                 textStyle: const TextStyle(
-                                                  fontFamily: 'Nunito',
+                                                  fontFamily: kNunito,
                                                   fontSize: 11.5,
                                                   fontWeight: FontWeight.w700,
                                                 ),
@@ -650,7 +662,7 @@ class _LoginScreenState extends State<LoginScreen>
                           foregroundColor: _B.brown,
                           padding: const EdgeInsets.symmetric(horizontal: 4),
                           textStyle: const TextStyle(
-                            fontFamily: 'Nunito',
+                            fontFamily: kNunito,
                             fontSize: 12.5,
                             fontWeight: FontWeight.w700,
                           ),
@@ -819,7 +831,7 @@ class _BrandPanel extends StatelessWidget {
             bottom: -100,
             child: Opacity(
               opacity: 0.06,
-              child: Image.asset('assets/images/risda_logo.png', width: 520),
+              child: Image.asset(aset('assets/images/risda_logo.png'), width: 520),
             ),
           ),
           Center(
@@ -831,7 +843,7 @@ class _BrandPanel extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Image.asset('assets/images/risda_logo.png', height: 84),
+                    Image.asset(aset('assets/images/risda_logo.png'), height: 84),
                     const SizedBox(height: 24),
                     Text(
                       'SmartMap',
@@ -1030,7 +1042,7 @@ class _FloatFieldState extends State<_FloatField> {
                 duration: const Duration(milliseconds: 200),
                 curve: Sm.ease,
                 style: TextStyle(
-                  fontFamily: 'Nunito',
+                  fontFamily: kNunito,
                   fontSize: up ? 10 : 13,
                   fontWeight: up ? FontWeight.w600 : FontWeight.w500,
                   color: _B.soft,

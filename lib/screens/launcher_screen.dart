@@ -5,11 +5,12 @@ import 'dart:ui' show PathMetric;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../hos_smartmap.dart' show HosSmartMap;
 import '../services/arcgis_service.dart';
 import '../services/auth_service.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
-import '../widgets/profile_drawer.dart';
+import 'profile_screen.dart';
 import '../widgets/smartmap_look.dart';
 
 /// One module in the RISDA SmartMap list.
@@ -39,6 +40,13 @@ class _AppInfo {
     required this.blurb,
     required this.ready,
   });
+
+  /// Whether it opens now. Inside the combined SmartMap app, the officer's
+  /// access in Pengurusan Pengguna decides (checked by the server).
+  bool get boleh => HosSmartMap.aktif ? HosSmartMap.boleh(id) : ready;
+
+  /// What a card that does not open says.
+  String get tutup => HosSmartMap.aktif ? 'Tiada akses' : 'Akan datang';
 }
 
 const _apps = [
@@ -130,6 +138,18 @@ class _LauncherScreenState extends State<LauncherScreen> {
   void initState() {
     super.initState();
     unawaited(_loadPpskg());
+    // A tick added or removed in Pengurusan Pengguna, seen by the combined app.
+    HosSmartMap.modulDibenarkan.addListener(_aksesBerubah);
+  }
+
+  @override
+  void dispose() {
+    HosSmartMap.modulDibenarkan.removeListener(_aksesBerubah);
+    super.dispose();
+  }
+
+  void _aksesBerubah() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _loadPpskg() async {
@@ -158,15 +178,19 @@ class _LauncherScreenState extends State<LauncherScreen> {
   }
 
   void _open(_AppInfo app) {
-    if (!app.ready) return;
+    if (!app.boleh) return;
     HapticFeedback.selectionClick();
     AppState.ppskgTab = 0;
-    AppState.app.value = app.id;
+    if (HosSmartMap.aktif) {
+      HosSmartMap.bukaModul?.call(app.id);
+    } else {
+      AppState.app.value = app.id;
+    }
   }
 
   /// The chips on a module's card.
   List<(String, Color)> _chips(_AppInfo app) {
-    if (!app.ready) return [('Akan datang', app.deep)];
+    if (!app.boleh) return [(app.tutup, app.deep)];
     final lots = _lots;
     if (lots == null) return [('Memuatkan…', app.deep)];
     if (lots == 0) return [('Tidak dapat dimuatkan', app.deep)];
@@ -300,7 +324,7 @@ class _LauncherScreenState extends State<LauncherScreen> {
       },
       child: Scaffold(
         backgroundColor: _L.dark,
-        endDrawer: const ProfileDrawer(),
+        endDrawer: const ProfileDrawer(dariPilihModul: true),
         // Nunito for everything on this page (the profile panel keeps its own).
         body: Theme(
           data: Sm.front(Theme.of(context)),
@@ -347,6 +371,20 @@ class _LauncherScreenState extends State<LauncherScreen> {
                         ),
                       ),
                     ),
+                    // No connection: the list is the one from the last sign-in.
+                    ValueListenableBuilder<bool>(
+                      valueListenable: HosSmartMap.luarTalian,
+                      builder: (context, luar, _) => AnimatedSize(
+                        duration: const Duration(milliseconds: 300),
+                        curve: Sm.easeInOut,
+                        child: luar
+                            ? const Padding(
+                                padding: EdgeInsets.fromLTRB(20, 0, 20, 16),
+                                child: _NotisLuarTalian(),
+                              )
+                            : const SizedBox(width: double.infinity),
+                      ),
+                    ),
                     Expanded(
                       child: SmRise(
                         delay: const Duration(milliseconds: 140),
@@ -371,6 +409,39 @@ class _LauncherScreenState extends State<LauncherScreen> {
       ),
     );
   }
+}
+
+/// Shown while there is no connection: the modules are the ones saved at
+/// the last sign-in, and a tick changed since then shows once back online.
+class _NotisLuarTalian extends StatelessWidget {
+  const _NotisLuarTalian();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
+    decoration: BoxDecoration(
+      color: _L.cream.withValues(alpha: 0.08),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: Sm.gold.withValues(alpha: 0.35)),
+    ),
+    child: Row(
+      children: [
+        const Icon(Icons.cloud_off_rounded, size: 18, color: Sm.gold),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            'Tiada sambungan. Modul di bawah mengikut log masuk terakhir anda.',
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.35,
+              fontWeight: FontWeight.w600,
+              color: _L.cream.withValues(alpha: 0.85),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 /// Keeps the content phone-width on a wide screen.
@@ -398,7 +469,7 @@ class _TopRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<AuthUser?>(
-      valueListenable: AuthService.user,
+      valueListenable: HosSmartMap.penggunaPaparan,
       builder: (context, user, _) => Row(
         children: [
           Material(
@@ -574,7 +645,7 @@ class _Face extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: '${app.name}, ${app.subtitle}${app.ready ? '' : ', akan datang'}',
+      label: '${app.name}, ${app.subtitle}${app.boleh ? '' : ', ${app.tutup.toLowerCase()}'}',
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
@@ -624,7 +695,7 @@ class _Face extends StatelessWidget {
                             ),
                           ),
                           Icon(
-                            app.ready
+                            app.boleh
                                 ? Icons.north_east_rounded
                                 : Icons.lock_outline_rounded,
                             size: 20,
@@ -698,7 +769,7 @@ class _FrontBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ready = app.ready;
+    final ready = app.boleh;
     return Padding(
       padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
       child: Column(
@@ -734,7 +805,7 @@ class _FrontBody extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               Tooltip(
-                message: ready ? 'Buka ${app.name}' : 'Akan datang',
+                message: ready ? 'Buka ${app.name}' : app.tutup,
                 child: Material(
                   color: ready ? _L.dark : _L.dark.withValues(alpha: 0.1),
                   shape: const CircleBorder(),
@@ -806,7 +877,11 @@ class _FrontBody extends StatelessWidget {
             ),
           ),
           Text(
-            app.blurb,
+            // Inside the combined app a locked module says whom to ask.
+            ready || !HosSmartMap.aktif
+                ? app.blurb
+                : 'Anda belum diberi akses kepada modul ini. Hubungi '
+                      'pentadbir sistem di pejabat anda untuk mendapatkannya.',
             style: const TextStyle(
               fontSize: 14,
               height: 1.45,
@@ -832,7 +907,7 @@ class _FrontBody extends StatelessWidget {
                   fontWeight: FontWeight.w800,
                 ),
               ),
-              child: Text(ready ? 'Buka ${app.name}' : 'Akan datang'),
+              child: Text(ready ? 'Buka ${app.name}' : app.tutup),
             ),
           ),
         ],

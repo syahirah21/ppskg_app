@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'hos_smartmap.dart';
 import 'screens/home_shell.dart';
 import 'screens/launcher_screen.dart';
 import 'screens/login_screen.dart';
@@ -76,6 +77,16 @@ class PpskgApp extends StatelessWidget {
             : child!,
         home: kEmbedded
             ? const _SmartMapGate()
+            // Inside the combined SmartMap app, Pengenalan, Log masuk and
+            // Pilih Modul are its front door (hadapan_smartmap.dart): PPSKG
+            // opens straight on its tabs, and a signed-out PPSKG goes back
+            // to that app's Log masuk.
+            : HosSmartMap.aktif
+            ? ValueListenableBuilder<AuthUser?>(
+                valueListenable: AuthService.user,
+                builder: (context, user, _) =>
+                    user == null ? const _KeHos() : const HomeShell(),
+              )
             : ValueListenableBuilder<AuthUser?>(
                 valueListenable: AuthService.user,
                 // The login page is always light; dark mode is chosen inside.
@@ -113,6 +124,27 @@ class PpskgApp extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Combined SmartMap app only: PPSKG is signed out (Log keluar, or SmartMap
+/// refused the token), so hand back to that app's own login, once.
+class _KeHos extends StatefulWidget {
+  const _KeHos();
+
+  @override
+  State<_KeHos> createState() => _KeHosState();
+}
+
+class _KeHosState extends State<_KeHos> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => HosSmartMap.keluar?.call());
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      const Scaffold(body: Center(child: CircularProgressIndicator()));
 }
 
 /// Inside SmartMap: picks up the signed-in officer from the SmartMap session

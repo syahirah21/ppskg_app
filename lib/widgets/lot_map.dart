@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import '../hos_smartmap.dart' show kNunito;
 
 import 'map_layers.dart';
 
@@ -123,7 +124,7 @@ class _LotMapState extends State<LotMap> with TickerProviderStateMixin {
 
           final label = _stops[_at].$2;
           const style = TextStyle(
-            fontFamily: 'Nunito',
+            fontFamily: kNunito,
             fontSize: 11,
             fontWeight: FontWeight.w800,
             color: LotMap.labelText,

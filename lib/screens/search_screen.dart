@@ -9,6 +9,7 @@ import '../services/berganda_service.dart';
 import '../widgets/sub_chip.dart';
 import 'berganda_view.dart';
 import '../services/draft_service.dart';
+import '../state/app_state.dart';
 import '../services/embed.dart';
 import '../services/search_cache.dart';
 import '../theme.dart';
@@ -80,6 +81,8 @@ class _SearchScreenState extends State<SearchScreen> {
   void initState() {
     super.initState();
     _sentSub = DraftService.sent.listen(_onSent);
+    // Profil's Draf / Lot dikemaskini rows open those lists here.
+    AppState.cariPaparan.addListener(_bukaDariProfil);
     // Show the to-do list straight away, before any name is typed.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _search();
@@ -90,7 +93,10 @@ class _SearchScreenState extends State<SearchScreen> {
   /// A queued edit reached the server.
   void _onSent(LotDraft d) {
     if (!mounted) return;
-    if (ArcGisService.editsEnabled &&
+    if (ArcGisService.editsEnabled && d.edit.dikosongkan) {
+      // Emptied again, so it belongs back on the to-do list.
+      unawaited(_search());
+    } else if (ArcGisService.editsEnabled &&
         (_results?.any((r) => r.globalId == d.lot.globalId) ?? false)) {
       _markDone(d.lot);
     }
@@ -102,10 +108,22 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void dispose() {
     _sentSub.cancel();
+    AppState.cariPaparan.removeListener(_bukaDariProfil);
     _controller.dispose();
     _mukim.dispose();
     _lot.dispose();
     super.dispose();
+  }
+
+  void _bukaDariProfil() {
+    final paparan = AppState.cariPaparan.value;
+    if (paparan == null) return;
+    AppState.cariPaparan.value = null;
+    setState(
+      () => _local = paparan == 'draf'
+          ? _LocalView.drafts
+          : _LocalView.history,
+    );
   }
 
   Future<void> _search() async {
@@ -233,7 +251,11 @@ class _SearchScreenState extends State<SearchScreen> {
         if (!mounted) return;
         _toast(switch (outcome) {
           SubmitResult.sent =>
-            sent == null ? 'Data berjaya disimpan' : 'Pembetulan disimpan',
+            edit.dikosongkan
+                ? 'Lot dikosongkan semula'
+                : sent == null
+                ? 'Data berjaya disimpan'
+                : 'Pembetulan disimpan',
           SubmitResult.queued =>
             'Tiada internet. Disimpan di peranti dan akan dihantar '
                 'automatik apabila ada sambungan.',
@@ -1075,10 +1097,11 @@ class _LotRow extends StatelessWidget {
     }
     if (sent case final r?) {
       final when = _fmtTime(r.latest.sentAt);
+      final kosong = r.latest.edit.dikosongkan;
       return _label(
         theme,
-        Icons.check_circle,
-        smartGreen,
+        kosong ? Icons.undo_rounded : Icons.check_circle,
+        kosong ? smartMuted : smartGreen,
         '${r.latest.edit.summary} · '
         '${r.corrected ? 'dibetulkan $when' : when}',
       );
@@ -1308,6 +1331,24 @@ class _EditDialogState extends State<_EditDialog> {
     _ => '',
   };
 
+  /// A correction with the sent status unticked: Hantar then puts the
+  /// status back to empty (25-Nov-2026, Syahirah: for a lot updated by
+  /// mistake). Only for lots already sent, so a new lot still needs one.
+  bool get _kosongStatus =>
+      widget.lot.needsStatus && _saved?.status != null && _selected == null;
+
+  /// A correction with the year box cleared: back to the lot's own year.
+  bool get _kosongTahun =>
+      widget.lot.needsTahunTanam &&
+      _saved?.tahunTanam != null &&
+      _tahun.text.trim().isEmpty;
+
+  /// The lot's year before anyone changed it, for the reset line.
+  String get _tahunAsal {
+    final y = widget.lot.tahunTanam;
+    return y == null || y == 0 ? 'Tiada (kosong)' : '$y (asal)';
+  }
+
   /// Always the signed-in officer, so every save is credited to them.
   String get _name => AuthService.user.value?.displayName ?? '';
   int? get _year => int.tryParse(_tahun.text.trim());
@@ -1318,11 +1359,15 @@ class _EditDialogState extends State<_EditDialog> {
     if (AuthService.user.value?.canEdit == false) {
       return 'Anda tiada akses untuk mengemaskini lot';
     }
-    if (lot.needsStatus && _selected == null) return 'Pilih status torehan';
+    if (lot.needsStatus && _selected == null && !_kosongStatus) {
+      return 'Pilih status torehan';
+    }
     if (lot.needsStatus && _perluCatatan && _catatanText.isEmpty) {
       return 'Isi catatan untuk status $_selected';
     }
-    if (lot.needsTahunTanam && !LotRecord.validTahunTanam(_year)) {
+    if (lot.needsTahunTanam &&
+        !_kosongTahun &&
+        !LotRecord.validTahunTanam(_year)) {
       return 'Masukkan tahun tanam yang sah '
           '(${LotRecord.minTahunTanam}–${LotRecord.maxTahunTanam})';
     }
@@ -1340,6 +1385,7 @@ class _EditDialogState extends State<_EditDialog> {
     return [
       if (lot.needsStatus && _selected != null && _selected != saved?.status)
         ('Status torehan', saved?.status ?? 'Tiada', _selected!),
+      if (_kosongStatus) ('Status torehan', saved!.status!, 'Tiada (kosong)'),
       if (lot.needsStatus &&
           _perluCatatan &&
           _catatanText.isNotEmpty &&
@@ -1349,6 +1395,7 @@ class _EditDialogState extends State<_EditDialog> {
           _year != null &&
           (saved == null || _year != saved.tahunTanam))
         ('Tahun tanam', _previousYear?.toString() ?? 'Tiada', '$_year'),
+      if (_kosongTahun) ('Tahun tanam', '${saved!.tahunTanam}', _tahunAsal),
     ];
   }
 
@@ -1360,6 +1407,8 @@ class _EditDialogState extends State<_EditDialog> {
     catatan: widget.lot.needsStatus && _perluCatatan && _catatanText.isNotEmpty
         ? _catatanText
         : null,
+    kosongStatus: _kosongStatus,
+    kosongTahun: _kosongTahun,
   );
 
   /// A draft needs at least one value and a signed-in officer.
@@ -1563,13 +1612,36 @@ class _EditDialogState extends State<_EditDialog> {
               child: _StatusTile(
                 status: s,
                 selected: _selected == s,
-                onTap: () => setState(() => _selected = s),
+                // Tapping the chosen status again clears it (25-Nov-2026).
+                onTap: () =>
+                    setState(() => _selected = _selected == s ? null : s),
               ),
             ),
           ],
         ],
       ),
     );
+
+    // Said plainly when nothing is ticked on a lot already sent, so the
+    // officer knows Hantar will empty it rather than do nothing.
+    final kosong = <Widget>[
+      if (_kosongStatus) ...[
+        const SizedBox(height: 10),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.info_outline, size: 16, color: smartBlue),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'Tiada status dipilih. Lot ini akan dikosongkan semula.',
+                style: theme.textTheme.bodySmall?.copyWith(color: smartBlue),
+              ),
+            ),
+          ],
+        ),
+      ],
+    ];
 
     final torehan = [
       for (final s in ArcGisService.statusTorehanOptions)
@@ -1605,6 +1677,7 @@ class _EditDialogState extends State<_EditDialog> {
         const SizedBox(height: 8),
         tileRow(ArcGisService.statusDenganCatatan),
         ...catatan,
+        ...kosong,
       ] else if (lot.needsStatus) ...[
         const SizedBox(height: 16),
         Row(
@@ -1619,10 +1692,12 @@ class _EditDialogState extends State<_EditDialog> {
           _StatusOption(
             status: s,
             selected: _selected == s,
-            onTap: () => setState(() => _selected = s),
+            // Tapping the chosen status again clears it (25-Nov-2026).
+            onTap: () => setState(() => _selected = _selected == s ? null : s),
           ),
         ],
         ...catatan,
+        ...kosong,
       ],
     ];
 
@@ -2060,7 +2135,9 @@ class _SentHistory extends StatelessWidget {
             ),
           const SizedBox(height: 6),
           Text(
-            'Tersalah isi? Pilih nilai yang betul di bawah dan tekan Hantar.',
+            'Tersalah isi? Pilih nilai yang betul dan tekan Hantar. Untuk '
+            'mengosongkan semula, tekan sekali lagi pilihan yang ditanda '
+            'dan tekan Hantar.',
             style: small?.copyWith(color: smartMuted),
           ),
         ],
